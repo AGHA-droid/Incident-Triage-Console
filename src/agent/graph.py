@@ -102,26 +102,55 @@ def _synthesize_heuristic(
         str(ioc.get("reputation", "")).lower() in {"malicious", "suspicious"}
         for ioc in ioc_results
     )
-    has_sudo_or_escalation = any(
-        tok in observed_text for tok in ("sudo", "privilege escalation", "/bin/bash", "root")
+    has_found_ioc = any(bool(ioc.get("found")) for ioc in ioc_results)
+
+    is_sparse_anomaly = (
+        any(tok in prompt.lower() for tok in ("truncated", "sparse", "missing", "unknown-host"))
+        and not has_malicious_ioc
     )
-    has_failed_ssh = any(
-        tok in observed_text for tok in ("failed ssh", "ssh_login_failed", "brute")
+    is_sparse_anomaly = (
+        any(tok in prompt.lower() for tok in ("truncated", "sparse", "missing", "unknown-host"))
+        and not has_malicious_ioc
+    )
+    is_authorized_scanner = any(
+        tok in observed_text
+        for tok in ("authorized", "nessus", "chg-", "change ticket", "maintenance window")
+    )
+    has_sudo_or_escalation = any(
+        tok in observed_text
+        for tok in ("sudo", "privilege escalation", "/bin/bash", "lateral movement")
+    )
+    has_lotl_or_script = any(
+        tok in observed_text
+        for tok in ("powershell", "-enc", "encodedcommand", "certutil", "urlcache", "wmic", "mshta", "rundll32")
+    )
+    has_credential_takeover = (
+        ("auth_failure" in observed_text or "failed" in observed_text or "brute" in observed_text)
+        and ("auth_success" in observed_text or "login" in observed_text or "tor" in observed_text)
+    ) or any(
+        tok in observed_text for tok in ("credential stuffing", "account takeover", "ssh_login_failed")
+    )
+    has_auth_anomaly = has_credential_takeover or any(
+        tok in observed_text for tok in ("failed ssh", "auth_failure", "brute", "credential", "login")
     )
     is_benign_key_login = (
         ("publickey" in observed_text or "svc_backup" in observed_text)
         and not has_malicious_ioc
-        and not has_failed_ssh
+        and not has_lotl_or_script
+        and not has_credential_takeover
         and "sudo" not in observed_text
     )
 
-    if has_malicious_ioc and (has_sudo_or_escalation or has_failed_ssh):
-        severity: SeverityLevel = "critical"
+    if (is_authorized_scanner or is_sparse_anomaly) and not has_lotl_or_script and not has_credential_takeover:
+        severity: SeverityLevel = "low"
+        confidence = 0.85
+    elif has_malicious_ioc and (has_sudo_or_escalation or has_lotl_or_script or has_credential_takeover):
+        severity = "critical"
         confidence = 0.95
-    elif has_malicious_ioc or (has_sudo_or_escalation and not is_benign_key_login):
+    elif has_malicious_ioc or has_lotl_or_script or has_credential_takeover or (has_sudo_or_escalation and not is_benign_key_login):
         severity = "high"
         confidence = 0.85
-    elif has_failed_ssh:
+    elif has_auth_anomaly:
         severity = "medium"
         confidence = 0.78
     elif is_benign_key_login:
@@ -168,15 +197,19 @@ def _synthesize_heuristic(
     hypotheses = [
         Hypothesis(
             title=(
-                "Credential Compromise & Privilege Escalation"
+                "Credential Compromise, Execution, or Privilege Escalation"
                 if severity in {"critical", "high"}
-                else "Routine or Low-Risk Authentication Activity"
+                else "Routine, Scanner, or Low-Risk Activity"
             ),
-            mitre_tactic="Privilege Escalation" if has_sudo_or_escalation else "Valid Accounts",
+            mitre_tactic=(
+                "Privilege Escalation"
+                if has_sudo_or_escalation
+                else ("Execution" if has_lotl_or_script else "Valid Accounts")
+            ),
             likelihood="high" if severity in {"critical", "high", "low"} else "medium",
             rationale=(
-                f"Retrieved {len(logs)} log events, {len(runbooks)} runbook sections, and "
-                f"{len(ioc_results)} IOC enrichment record(s) matching the investigation query."
+                f"Retrieved {len(log_items)} log event(s), {len(runbook_items)} runbook chunk(s), "
+                f"and {len(ioc_results)} IOC lookup(s); credential/auth signals evaluated against observed logs."
             ),
         )
     ]
@@ -187,23 +220,33 @@ def _synthesize_heuristic(
             action=(
                 "Isolate affected host sessions, block malicious source IPs, and rotate credentials."
                 if severity in {"critical", "high"}
-                else "Verify activity matches scheduled automation or maintenance windows."
+                else "Verify activity matches scheduled automation, scanner change tickets, or maintenance windows."
             ),
-            owner="SOC Tier 2" if severity in {"critical", "high"} else "SOC Tier 1",
+            owner="SOC",
         )
     ]
 
     missing_context: list[str] = []
-    if not logs:
-        missing_context.append("No matching log events found in vector store; run /ingest or widen filters.")
-    if not runbooks:
+    if len(log_items) == 0:
+        missing_context.append("Insufficient log evidence: no matching log events found for this query.")
+    elif not has_found_ioc and ioc_results:
+        missing_context.append("Insufficient threat intel context: no known IOC match found in enrichment lookup.")
+    if len(runbook_items) == 0:
         missing_context.append("No matching runbook chunks retrieved for this alert pattern.")
+
+    highlights = " | ".join(
+        str(item.get("document", ""))
+        for item in log_items[:3]
+        if isinstance(item, dict) and item.get("document")
+    )
+    gap_note = f" Notes: {'; '.join(missing_context)}" if missing_context else ""
+    highlight_note = f" Evidence: {highlights}" if highlights else ""
 
     summary = (
         f"Investigated '{prompt}' across {len(log_items)} log event(s), {len(runbook_items)} runbook chunk(s), "
         f"and {len(ioc_results)} IOC lookup(s). Assessed severity as {severity.upper()}."
+        f"{highlight_note}{gap_note}"
     )
-
     return TriageReport(
         incident_summary=summary,
         severity_assessment=severity,
