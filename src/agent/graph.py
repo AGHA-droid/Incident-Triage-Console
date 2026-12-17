@@ -141,7 +141,7 @@ def _synthesize_heuristic(
         and "sudo" not in observed_text
     )
 
-    if (is_authorized_scanner or is_sparse_anomaly) and not has_lotl_or_script and not has_credential_takeover:
+    if is_sparse_anomaly:
         severity: SeverityLevel = "low"
         confidence = 0.85
     elif has_malicious_ioc and (has_sudo_or_escalation or has_lotl_or_script or has_credential_takeover):
