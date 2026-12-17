@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SentinelRAG â€” SOC Incident Triage Workbench</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --panel: #0e1525;
+      --panel-2: #141e33;
+      --border: #1e2d4a;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --accent: #38bdf8;
+      --accent-2: #6366f1;
+      --crit: #ef4444;
+      --high: #f97316;
+      --med: #eab308;
+      --low: #3b82f6;
+      --info: #64748b;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+    }
+    .sidebar {
+      width: 250px;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 20px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      flex-shrink: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 6px;
+    }
+    .brand-badge {
+      width: 34px; height: 34px; border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid; place-items: center; font-weight: 800; color: #050811;
+    }
+    .brand-title { font-weight: 700; font-size: 1rem; letter-spacing: 0.02em; }
+    .brand-sub { font-size: 0.72rem; color: var(--muted); }
+    .nav-btn {
+      width: 100%; text-align: left; background: transparent; border: 1px solid transparent;
+      color: var(--muted); padding: 10px 12px; border-radius: 8px; cursor: pointer;
+      font-size: 0.9rem; display: flex; align-items: center; gap: 10px; transition: 0.15s;
+    }
+    .nav-btn:hover { background: var(--panel-2); color: var(--text); }
+    .nav-btn.active {
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--accent);
+      border-color: rgba(56, 189, 248, 0.35);
+      font-weight: 600;
+    }
+    .api-box {
+      margin-top: auto;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 0.78rem;
+    }
+    .status-dot {
+      display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+      background: var(--med); margin-right: 6px;
+    }
+    .status-dot.live { background: var(--ok); }
+    .main {
+      flex: 1;
+      padding: 24px 28px;
+      max-width: 1280px;
+      margin: 0 auto;
+      width: 100%;
+    }
+    .topbar {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 20px; gap: 12px; flex-wrap: wrap;
+    }
+    .topbar h1 { font-size: 1.45rem; font-weight: 700; }
+    .topbar p { color: var(--muted); font-size: 0.88rem; }
+    .grid-2 { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; }
+    @media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    .card h2 { font-size: 1rem; margin-bottom: 12px; }
+    textarea, input, select {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: inherit;
+      font-size: 0.9rem;
+    }
+    textarea { min-height: 84px; resize: vertical; }
+    .btn-row { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), #0284c7);
+      color: #04101a; font-weight: 700; border: none; padding: 10px 16px;
+      border-radius: 8px; cursor: pointer; font-size: 0.9rem;
+    }
+    .btn-ghost {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      padding: 8px 12px; border-radius: 8px; cursor: pointer; font-size: 0.82rem;
+    }
+    .metrics {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px;
+    }
+    @media (max-width: 720px) { .metrics { grid-template-columns: repeat(2, 1fr); } }
+    .metric {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px;
+    }
+    .metric .label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; }
+    .metric .val { font-size: 1.25rem; font-weight: 700; margin-top: 4px; }
+    .badge {
+      display: inline-block; padding: 3px 9px; border-radius: 999px;
+      font-size: 0.74rem; font-weight: 700; text-transform: uppercase; color: #fff;
+    }
+    .sev-critical { background: var(--crit); }
+    .sev-high { background: var(--high); }
+    .sev-medium { background: var(--med); color: #111; }
+    .sev-low { background: var(--low); }
+    .sev-informational { background: var(--info); }
+    .item-box {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px; margin-bottom: 10px; font-size: 0.88rem;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.8rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-size: 0.76rem; text-transform: uppercase; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-badge">SR</div>
+      <div>
+        <div class="brand-title">SentinelRAG SOC</div>
+        <div class="brand-sub">Incident Triage Console</div>
+      </div>
+    </div>
+
+    <nav>
+      <button class="nav-btn active" data-tab="triage">Triage Console</button>
+      <button class="nav-btn" data-tab="logs">Log &amp; Vector Explorer</button>
+      <button class="nav-btn" data-tab="playbooks">Playbooks &amp; MITRE</button>
+      <button class="nav-btn" data-tab="audit">Agent Audit &amp; Evals</button>
+    </nav>
+
+    <div class="api-box">
+      <div style="margin-bottom:8px;">
+        <span id="apiDot" class="status-dot"></span>
+        <span id="apiStatusText">Offline Demo Mode</span>
+      </div>
+      <label style="color:var(--muted);display:block;margin-bottom:4px;">FastAPI Endpoint</label>
+      <input id="apiUrlInput" type="text" value="http://127.0.0.1:8001" style="padding:6px 8px;font-size:0.8rem;" />
+      <div class="btn-row" style="margin-top:8px;">
+        <button id="checkApiBtn" class="btn-ghost" type="button">Ping API</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div>
+        <h1 id="pageTitle">Incident Triage Console</h1>
+        <p id="pageSub">Investigate security alerts using metadata-filtered logs, runbooks, and IOC lookups.</p>
+      </div>
+      <div class="btn-row" style="margin-top:0;">
+        <button class="btn-ghost" type="button" onclick="loadPreset('ssh')">Preset: SSH + Sudo (web-prod-02)</button>
+        <button class="btn-ghost" type="button" onclick="loadPreset('backup')">Preset: Backup Key (app-prod-01)</button>
+      </div>
+    </div>
+
+    <!-- TAB 1: TRIAGE CONSOLE -->
+    <section id="tab-triage">
+      <div class="card">
+        <h2>Alert / Investigation Prompt</h2>
+        <textarea id="promptInput">Investigate failed SSH logins from 185.220.101.44 followed by sudo on web-prod-02</textarea>
+        <div class="btn-row">
+          <button id="runTriageBtn" class="btn-primary" type="button">Run Triage</button>
+          <span style="color:var(--muted);font-size:0.82rem;">Uses live FastAPI if connected; otherwise runs instant built-in SOC demo data.</span>
+        </div>
+      </div>
+
+      <div class="metrics">
+        <div class="metric">
+          <div class="label">Severity</div>
+          <div class="val" id="mSeverity"><span class="badge sev-critical">CRITICAL</span></div>
+        </div>
+        <div class="metric">
+          <div class="label">Confidence</div>
+          <div class="val" id="mConfidence">95%</div>
+        </div>
+        <div class="metric">
+          <div class="label">Tool Steps</div>
+          <div class="val" id="mSteps">3</div>
+        </div>
+        <div class="metric">
+          <div class="label">Citations</div>
+          <div class="val" id="mCitations">5</div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div class="card">
+            <h2>Incident Summary</h2>
+            <p id="summaryText" style="line-height:1.5;color:#cbd5e1;"></p>
+          </div>
+          <div class="card">
+            <h2>Recommended Actions</h2>
+            <div id="actionsList"></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card">
+            <h2>Hypotheses</h2>
+            <div id="hypothesesList"></div>
+          </div>
+          <div class="card">
+            <h2>Evidence Citations</h2>
+            <div id="citationsList"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: LOG & VECTOR EXPLORER -->
+    <section id="tab-logs" class="hidden">
+      <div class="card">
+        <h2>Filter Normalized Security Logs</h2>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;">
+          <input id="filterHost" type="text" placeholder="Host (e.g. web-prod-02)" />
+          <input id="filterIp" type="text" placeholder="Source IP (e.g. 185.220.101.44)" />
+          <select id="filterSeverity">
+            <option value="">All Severities</option>
+            <option value="critical">critical</option>
+            <option value="high">high</option>
+            <option value="medium">medium</option>
+            <option value="low">low</option>
+          </select>
+        </div>
+        <div class="btn-row">
+          <button class="btn-primary" type="button" onclick="renderLogsTable()">Apply Filters</button>
+          <button class="btn-ghost" type="button" onclick="resetLogFilters()">Reset</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Indexed Log Events</h2>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Log ID</th>
+                <th>Timestamp</th>
+                <th>Host</th>
+                <th>Source IP</th>
+                <th>Severity</th>
+                <th>Message</th>
+              </tr>
+            </thead>
+            <tbody id="logsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: PLAYBOOKS & MITRE -->
+    <section id="tab-playbooks" class="hidden">
+      <div class="card">
+        <h2>SSH Brute Force & Privilege Escalation Runbook</h2>
+        <p class="mono" style="color:var(--accent);margin-bottom:10px;">MITRE Tactic: Privilege Escalation (T1548 / T1110)</p>
+        <div class="item-box">
+          <strong>Detection Signals:</strong> Repeated failed SSH logins followed by successful authentication and unexpected <span class="mono">sudo /bin/bash</span> or root shell activity on production hosts.
+        </div>
+        <div class="item-box">
+          <strong>Containment Steps:</strong> Isolate/restrict affected host (<span class="mono">web-prod-02</span>), block malicious external source IP at perimeter firewall, and rotate credentials/SSH keys.
+        </div>
+        <div class="item-box">
+          <strong>Evidence & Escalation:</strong> Capture auth logs, sudo history, and outbound network flows; escalate to Incident Response for production privilege escalation.
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: AGENT AUDIT & EVALS -->
+    <section id="tab-audit" class="hidden">
+      <div class="card">
+        <h2>Tool-Calling Trace</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Step</th>
+              <th>Tool</th>
+              <th>Arguments</th>
+              <th>Summary</th>
+              <th>Latency</th>
+            </tr>
+          </thead>
+          <tbody id="traceTableBody"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2>Golden Evaluation Scenarios</h2>
+        <div class="item-box">
+          <strong>ssh_bruteforce_and_sudo_web_prod_02</strong> â€” Expected severity: <span class="mono">high / critical</span>, min citations: <span class="mono">3</span> â€” <span style="color:var(--ok);font-weight:700;">PASS</span>
+        </div>
+        <div class="item-box">
+          <strong>internal_backup_key_login</strong> â€” Expected severity: <span class="mono">low / medium / informational</span>, min citations: <span class="mono">1</span> â€” <span style="color:var(--ok);font-weight:700;">PASS</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const SAMPLE_LOGS = [
+      { log_id: "evt-1001", timestamp: "2026-12-17T08:10:02Z", host: "web-prod-02", source_ip: "185.220.101.44", severity: "medium", message: "Failed SSH password authentication for user deploy from 185.220.101.44 port 51822" },
+      { log_id: "evt-1002", timestamp: "2026-12-17T08:10:09Z", host: "web-prod-02", source_ip: "185.220.101.44", severity: "medium", message: "Failed SSH password authentication for user deploy from 185.220.101.44 port 51890" },
+      { log_id: "evt-1003", timestamp: "2026-12-17T08:10:15Z", host: "web-prod-02", source_ip: "185.220.101.44", severity: "high", message: "Failed SSH password authentication for user deploy from 185.220.101.44 port 51944 (threshold warning)" },
+      { log_id: "evt-1004", timestamp: "2026-12-17T08:11:04Z", host: "web-prod-02", source_ip: "185.220.101.44", severity: "high", message: "Accepted password for deploy from 185.220.101.44 port 52110 ssh2" },
+      { log_id: "evt-1005", timestamp: "2026-12-17T08:11:48Z", host: "web-prod-02", source_ip: "185.220.101.44", severity: "critical", message: "deploy executed /usr/bin/sudo /bin/bash on web-prod-02" },
+      { log_id: "evt-1006", timestamp: "2026-12-17T08:12:19Z", host: "app-prod-01", source_ip: "10.0.4.12", severity: "low", message: "Accepted publickey for svc_backup from 10.0.4.12 port 44210 ssh2" }
+    ];
+
+    const DEMO_SCENARIOS = {
+      ssh: {
+        report: {
+          incident_summary: "Repeated SSH brute-force attempts from 185.220.101.44 against user deploy on web-prod-02 culminated in a successful login and /usr/bin/sudo /bin/bash privilege escalation.",
+          severity_assessment: "critical",
+          confidence_score: 0.95,
+          hypotheses: [
+            { title: "Credential Compromise + Host Privilege Escalation", mitre_tactic: "Privilege Escalation", likelihood: "high", rationale: "Failed SSH attempts preceded accepted login (evt-1004) and interactive sudo bash execution (evt-1005) from an IP flagged malicious in local threat intel." }
+          ],
+          recommended_actions: [
+            { priority: "immediate", action: "Block 185.220.101.44 at perimeter firewall and inspect active sessions on web-prod-02.", owner: "SOC Tier 2" },
+            { priority: "short_term", action: "Rotate deploy credentials/SSH keys and audit sudoers changes on web-prod-02.", owner: "Infrastructure / IAM" }
+          ],
+          citations: [
+            { source_type: "log", identifier: "evt-1004", timestamp: "2026-12-17T08:11:04Z", excerpt: "Accepted password for deploy from 185.220.101.44 port 52110 ssh2" },
+            { source_type: "log", identifier: "evt-1005", timestamp: "2026-12-17T08:11:48Z", excerpt: "deploy executed /usr/bin/sudo /bin/bash on web-prod-02" },
+            { source_type: "ioc", identifier: "185.220.101.44", timestamp: null, excerpt: "Reputation: malicious (risk_score=0.92, ssh-bruteforce)" }
+          ]
+        },
+        tool_trace: [
+          { step: 1, tool_name: "search_logs", arguments: { host: "web-prod-02", source_ip: "185.220.101.44" }, result_summary: "count=5", latency_ms: 6.4 },
+          { step: 2, tool_name: "search_runbooks", arguments: { query: "ssh brute force privilege escalation" }, result_summary: "count=3", latency_ms: 4.1 },
+          { step: 3, tool_name: "enrich_ioc", arguments: { indicator: "185.220.101.44", indicator_type: "ip" }, result_summary: "found=True rep=malicious", latency_ms: 0.5 }
+        ]
+      },
+      backup: {
+        report: {
+          incident_summary: "Public-key SSH authentication succeeded for svc_backup from private subnet 10.0.4.12 on app-prod-01 with no privilege escalation indicators.",
+          severity_assessment: "low",
+          confidence_score: 0.85,
+          hypotheses: [
+            { title: "Routine Automated Backup Authentication", mitre_tactic: "Valid Accounts", likelihood: "high", rationale: "Key-based login originates from internal RFC1918 IP 10.0.4.12 for service account svc_backup." }
+          ],
+          recommended_actions: [
+            { priority: "follow_up", action: "Confirm login window aligns with scheduled backup job on app-prod-01.", owner: "SOC Tier 1" }
+          ],
+          citations: [
+            { source_type: "log", identifier: "evt-1006", timestamp: "2026-12-17T08:12:19Z", excerpt: "Accepted publickey for svc_backup from 10.0.4.12 port 44210 ssh2" },
+            { source_type: "ioc", identifier: "10.0.4.12", timestamp: null, excerpt: "Reputation: internal_trusted (rfc1918, backup-host)" }
+          ]
+        },
+        tool_trace: [
+          { step: 1, tool_name: "search_logs", arguments: { host: "app-prod-01", source_ip: "10.0.4.12" }, result_summary: "count=1", latency_ms: 5.2 },
+          { step: 2, tool_name: "enrich_ioc", arguments: { indicator: "10.0.4.12", indicator_type: "ip" }, result_summary: "found=True rep=internal_trusted", latency_ms: 0.4 }
+        ]
+      }
+    };
+
+    let apiOnline = false;
+
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const tab = btn.dataset.tab;
+        ["triage", "logs", "playbooks", "audit"].forEach((t) => {
+          document.getElementById("tab-" + t).classList.toggle("hidden", t !== tab);
+        });
+      });
+    });
+
+    function loadPreset(key) {
+      const promptEl = document.getElementById("promptInput");
+      if (key === "ssh") {
+        promptEl.value = "Investigate failed SSH logins from 185.220.101.44 followed by sudo on web-prod-02";
+        renderTriage(DEMO_SCENARIOS.ssh);
+      } else {
+        promptEl.value = "Check publickey SSH login for svc_backup from 10.0.4.12 on app-prod-01";
+        renderTriage(DEMO_SCENARIOS.backup);
+      }
+    }
+
+    function renderTriage(data) {
+      const r = data.report;
+      const sev = (r.severity_assessment || "medium").toLowerCase();
+      document.getElementById("mSeverity").innerHTML = `<span class="badge sev-${sev}">${sev.toUpperCase()}</span>`;
+      document.getElementById("mConfidence").textContent = `${Math.round((r.confidence_score || 0) * 100)}%`;
+      document.getElementById("mSteps").textContent = String((data.tool_trace || []).length);
+      document.getElementById("mCitations").textContent = String((r.citations || []).length);
+      document.getElementById("summaryText").textContent = r.incident_summary || "";
+
+      document.getElementById("actionsList").innerHTML = (r.recommended_actions || [])
+        .map((a) => `<div class="item-box"><strong>[${(a.priority || "short_term").toUpperCase()}]</strong> <em>${a.owner || "SOC"}</em> â€” ${a.action}</div>`)
+        .join("") || "<p style='color:var(--muted)'>No actions.</p>";
+
+      document.getElementById("hypothesesList").innerHTML = (r.hypotheses || [])
+        .map((h) => `<div class="item-box"><strong>${h.title}</strong> <span class="mono" style="color:var(--accent);">(${h.mitre_tactic} â€¢ ${h.likelihood})</span><p style="margin-top:6px;color:#cbd5e1;">${h.rationale}</p></div>`)
+        .join("") || "<p style='color:var(--muted)'>No hypotheses.</p>";
+
+      document.getElementById("citationsList").innerHTML = (r.citations || [])
+        .map((c) => `<div class="item-box"><span class="mono" style="color:var(--accent);">[${c.source_type}] ${c.identifier}</span>${c.timestamp ? ` <span class="mono" style="color:var(--muted);">@ ${c.timestamp}</span>` : ""}<p class="mono" style="margin-top:6px;color:#cbd5e1;">${c.excerpt}</p></div>`)
+        .join("") || "<p style='color:var(--muted)'>No citations.</p>";
+
+      document.getElementById("traceTableBody").innerHTML = (data.tool_trace || [])
+        .map((t) => `<tr><td class="mono">${t.step}</td><td class="mono">${t.tool_name}</td><td class="mono">${JSON.stringify(t.arguments)}</td><td class="mono">${t.result_summary}</td><td class="mono">${t.latency_ms} ms</td></tr>`)
+        .join("");
+    }
+
+    function renderLogsTable() {
+      const host = document.getElementById("filterHost").value.trim().toLowerCase();
+      const ip = document.getElementById("filterIp").value.trim().toLowerCase();
+      const sev = document.getElementById("filterSeverity").value.trim().toLowerCase();
+
+      const rows = SAMPLE_LOGS.filter((item) => {
+        if (host && !item.host.toLowerCase().includes(host)) return false;
+        if (ip && !item.source_ip.toLowerCase().includes(ip)) return false;
+        if (sev && item.severity.toLowerCase() !== sev) return false;
+        return true;
+      });
+
+      document.getElementById("logsTableBody").innerHTML = rows
+        .map((r) => `<tr><td class="mono">${r.log_id}</td><td class="mono">${r.timestamp}</td><td class="mono">${r.host}</td><td class="mono">${r.source_ip}</td><td><span class="badge sev-${r.severity}">${r.severity}</span></td><td>${r.message}</td></tr>`)
+        .join("");
+    }
+
+    function resetLogFilters() {
+      document.getElementById("filterHost").value = "";
+      document.getElementById("filterIp").value = "";
+      document.getElementById("filterSeverity").value = "";
+      renderLogsTable();
+    }
+
+    async function pingApi() {
+      const baseUrl = document.getElementById("apiUrlInput").value.trim().replace(/\/+$/, "");
+      const dot = document.getElementById("apiDot");
+      const label = document.getElementById("apiStatusText");
+      try {
+        const res = await fetch(`${baseUrl}/health`);
+        if (!res.ok) throw new Error("Bad status");
+        apiOnline = true;
+        dot.classList.add("live");
+        label.textContent = "FastAPI Connected";
+      } catch {
+        apiOnline = false;
+        dot.classList.remove("live");
+        label.textContent = "Offline Demo Mode";
+      }
+    }
+
+    document.getElementById("checkApiBtn").addEventListener("click", pingApi);
+
+    document.getElementById("runTriageBtn").addEventListener("click", async () => {
+      const prompt = document.getElementById("promptInput").value.trim();
+      if (!prompt) return;
+
+      if (apiOnline) {
+        const baseUrl = document.getElementById("apiUrlInput").value.trim().replace(/\/+$/, "");
+        try {
+          const res = await fetch(`${baseUrl}/triage`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ prompt, max_steps: 6 })
+          });
+          if (res.ok) {
+            const payload = await res.json();
+            renderTriage(payload);
+            return;
+          }
+        } catch {
+          apiOnline = false;
+          pingApi();
+        }
+      }
+
+      if (prompt.toLowerCase().includes("svc_backup") || prompt.toLowerCase().includes("10.0.4.12")) {
+        renderTriage(DEMO_SCENARIOS.backup);
+      } else {
+        renderTriage(DEMO_SCENARIOS.ssh);
+      }
+    });
+
+    renderTriage(DEMO_SCENARIOS.ssh);
+    renderLogsTable();
+    pingApi();
+  </script>
+</body>
+</html>
+

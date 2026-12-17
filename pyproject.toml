@@ -1,0 +1,33 @@
+[project]
+name = "soc-incident-triage-agent"
+version = "0.1.0"
+description = "RAG and tool-calling agent for cybersecurity log and incident triage"
+requires-python = ">=3.11"
+dependencies = [
+    "chromadb>=0.6.0",
+    "fastapi>=0.115.0",
+    "google-genai>=1.0.0",
+    "pydantic>=2.9.0",
+    "python-dotenv>=1.0.0",
+    "uvicorn[standard]>=0.30.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "httpx>=0.27.0",
+    "pytest>=8.0.0",
+]
+ui = [
+    "streamlit>=1.38.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
