@@ -93,10 +93,9 @@ def _synthesize_heuristic(
         else (list(runbooks) if runbooks else [])
     )
 
-    combined_text = " ".join(
+    observed_text = " ".join(
         [prompt]
         + [str(item.get("document", "")) for item in log_items if isinstance(item, dict)]
-        + [str(item.get("document", "")) for item in runbook_items if isinstance(item, dict)]
     ).lower()
 
     has_malicious_ioc = any(
@@ -104,21 +103,30 @@ def _synthesize_heuristic(
         for ioc in ioc_results
     )
     has_sudo_or_escalation = any(
-        tok in combined_text for tok in ("sudo", "privilege escalation", "/bin/bash", "root")
+        tok in observed_text for tok in ("sudo", "privilege escalation", "/bin/bash", "root")
     )
     has_failed_ssh = any(
-        tok in combined_text for tok in ("failed ssh", "ssh_login_failed", "brute")
+        tok in observed_text for tok in ("failed ssh", "ssh_login_failed", "brute")
+    )
+    is_benign_key_login = (
+        ("publickey" in observed_text or "svc_backup" in observed_text)
+        and not has_malicious_ioc
+        and not has_failed_ssh
+        and "sudo" not in observed_text
     )
 
     if has_malicious_ioc and (has_sudo_or_escalation or has_failed_ssh):
         severity: SeverityLevel = "critical"
         confidence = 0.95
-    elif has_malicious_ioc or has_sudo_or_escalation:
+    elif has_malicious_ioc or (has_sudo_or_escalation and not is_benign_key_login):
         severity = "high"
         confidence = 0.85
     elif has_failed_ssh:
         severity = "medium"
         confidence = 0.78
+    elif is_benign_key_login:
+        severity = "informational"
+        confidence = 0.85
     else:
         severity = "low"
         confidence = 0.85
