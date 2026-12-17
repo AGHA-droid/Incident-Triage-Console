@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 from src.agent.graph import run_triage_agent
 from src.agent.schemas import SeverityLevel
 from src.agent.tools import TriageToolset
-from src.rag.ingest import ingest_directory
+from src.rag.ingest import collect_documents
 from src.rag.vector_store import SecurityVectorStore
 
 load_dotenv()
@@ -44,12 +44,10 @@ def main() -> None:
         store = SecurityVectorStore(persist_dir=Path(tmp_dir) / "chroma_eval")
         logs_dir = Path("data/sample_logs")
         playbooks_dir = Path("data/playbooks")
-        if logs_dir.exists() or playbooks_dir.exists():
-            ingest_directory(
-                store=store,
-                logs_dir=logs_dir if logs_dir.exists() else None,
-                playbooks_dir=playbooks_dir if playbooks_dir.exists() else None,
-            )
+        if logs_dir.exists() and playbooks_dir.exists():
+            log_records, runbook_chunks = collect_documents(logs_dir, playbooks_dir)
+            store.upsert_logs(log_records)
+            store.upsert_runbooks(runbook_chunks)
         toolset = TriageToolset(store=store)
 
         passed = 0
