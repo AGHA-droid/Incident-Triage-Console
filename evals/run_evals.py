@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 
 from dotenv import load_dotenv
 
 from src.agent.graph import run_triage_agent
 from src.agent.schemas import SeverityLevel
+from src.agent.tools import TriageToolset
+from src.rag.ingest import ingest_directory
+from src.rag.vector_store import SecurityVectorStore
 
 load_dotenv()
 
@@ -35,26 +40,38 @@ GOLDEN_CASES: list[EvalCase] = [
 
 
 def main() -> None:
-    passed = 0
-    for case in GOLDEN_CASES:
-        response = run_triage_agent(prompt=case.prompt, max_steps=6)
-        report = response.report
-        sev_ok = report.severity_assessment in case.expected_severities
-        cit_ok = len(report.citations) >= case.min_citations
-        ok = sev_ok and cit_ok
-        status = "PASS" if ok else "FAIL"
-        print(
-            f"[{status}] {case.name} -> severity={report.severity_assessment} "
-            f"(expected={sorted(case.expected_severities)}), "
-            f"citations={len(report.citations)} (min={case.min_citations}), "
-            f"confidence={report.confidence_score}"
-        )
-        if ok:
-            passed += 1
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        store = SecurityVectorStore(persist_dir=Path(tmp_dir) / "chroma_eval")
+        logs_dir = Path("data/sample_logs")
+        playbooks_dir = Path("data/playbooks")
+        if logs_dir.exists() or playbooks_dir.exists():
+            ingest_directory(
+                store=store,
+                logs_dir=logs_dir if logs_dir.exists() else None,
+                playbooks_dir=playbooks_dir if playbooks_dir.exists() else None,
+            )
+        toolset = TriageToolset(store=store)
 
-    print(f"\nEval summary: {passed}/{len(GOLDEN_CASES)} passed.")
-    if passed != len(GOLDEN_CASES):
-        raise SystemExit(1)
+        passed = 0
+        for case in GOLDEN_CASES:
+            response = run_triage_agent(prompt=case.prompt, toolset=toolset, max_steps=6)
+            report = response.report
+            sev_ok = report.severity_assessment in case.expected_severities
+            cit_ok = len(report.citations) >= case.min_citations
+            ok = sev_ok and cit_ok
+            status = "PASS" if ok else "FAIL"
+            print(
+                f"[{status}] {case.name} -> severity={report.severity_assessment} "
+                f"(expected={sorted(case.expected_severities)}), "
+                f"citations={len(report.citations)} (min={case.min_citations}), "
+                f"confidence={report.confidence_score}"
+            )
+            if ok:
+                passed += 1
+
+        print(f"\nEval summary: {passed}/{len(GOLDEN_CASES)} passed.")
+        if passed != len(GOLDEN_CASES):
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":

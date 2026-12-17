@@ -78,14 +78,25 @@ def _synthesize_with_gemini(
 
 def _synthesize_heuristic(
     prompt: str,
-    logs: list[dict[str, Any]],
-    runbooks: list[dict[str, Any]],
+    logs: dict[str, Any] | list[dict[str, Any]],
+    runbooks: dict[str, Any] | list[dict[str, Any]],
     ioc_results: list[dict[str, Any]],
 ) -> TriageReport:
+    log_items = (
+        logs.get("logs", [])
+        if isinstance(logs, dict)
+        else (list(logs) if logs else [])
+    )
+    runbook_items = (
+        runbooks.get("runbooks", [])
+        if isinstance(runbooks, dict)
+        else (list(runbooks) if runbooks else [])
+    )
+
     combined_text = " ".join(
         [prompt]
-        + [str(item.get("document", "")) for item in logs]
-        + [str(item.get("document", "")) for item in runbooks]
+        + [str(item.get("document", "")) for item in log_items if isinstance(item, dict)]
+        + [str(item.get("document", "")) for item in runbook_items if isinstance(item, dict)]
     ).lower()
 
     has_malicious_ioc = any(
@@ -113,7 +124,7 @@ def _synthesize_heuristic(
         confidence = 0.85
 
     citations: list[Citation] = []
-    for item in logs[:5]:
+    for item in log_items[:5]:
         meta = item.get("metadata") or {}
         citations.append(
             Citation(
@@ -123,7 +134,7 @@ def _synthesize_heuristic(
                 excerpt=str(item.get("document", ""))[:240],
             )
         )
-    for item in runbooks[:2]:
+    for item in runbook_items[:2]:
         meta = item.get("metadata") or {}
         citations.append(
             Citation(
@@ -181,7 +192,7 @@ def _synthesize_heuristic(
         missing_context.append("No matching runbook chunks retrieved for this alert pattern.")
 
     summary = (
-        f"Investigated '{prompt}' across {len(logs)} log event(s), {len(runbooks)} runbook chunk(s), "
+        f"Investigated '{prompt}' across {len(log_items)} log event(s), {len(runbook_items)} runbook chunk(s), "
         f"and {len(ioc_results)} IOC lookup(s). Assessed severity as {severity.upper()}."
     )
 
