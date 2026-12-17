@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import gc
+import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,8 +42,9 @@ GOLDEN_CASES: list[EvalCase] = [
 
 
 def main() -> None:
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        store = SecurityVectorStore(persist_dir=Path(tmp_dir) / "chroma_eval")
+    tmp_dir = tempfile.mkdtemp(prefix="chroma_eval_")
+    try:
+        store = SecurityVectorStore(persist_dir=Path(tmp_dir) / "db")
         logs_dir = Path("data/sample_logs")
         playbooks_dir = Path("data/playbooks")
         if logs_dir.exists() and playbooks_dir.exists():
@@ -70,6 +73,11 @@ def main() -> None:
         print(f"\nEval summary: {passed}/{len(GOLDEN_CASES)} passed.")
         if passed != len(GOLDEN_CASES):
             raise SystemExit(1)
+    finally:
+        toolset = None
+        store = None
+        gc.collect()
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":
