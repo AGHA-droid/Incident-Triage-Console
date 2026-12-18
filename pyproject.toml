@@ -4,7 +4,6 @@ version = "0.1.0"
 description = "RAG and tool-calling agent for cybersecurity log and incident triage"
 requires-python = ">=3.11"
 dependencies = [
-    "vision-triage-mcp",
     "chromadb>=0.6.0",
     "fastapi>=0.115.0",
     "google-genai>=1.0.0",
@@ -14,6 +13,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+mcp = []
 dev = [
     "httpx>=0.27.0",
     "pytest>=8.0.0",
