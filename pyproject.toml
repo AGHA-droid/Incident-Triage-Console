@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-mcp = []
+mcp = ["vision-triage-mcp @ git+https://github.com/AGHA-droid/Incident-Triage-mcp.git"]
 dev = [
     "httpx>=0.27.0",
     "pytest>=8.0.0",
